@@ -1,0 +1,29 @@
+groups:
+  - name: llmops_alerts
+    rules:
+      - alert: AssistantLatencyHigh
+        expr: histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{service="ai-assistant"}[5m])) by (le)) > 3
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AI assistant p95 latency > 3s"
+          description: "Check model tier, caching, and RAG context size."
+
+      - alert: DailyTokenBurnHigh
+        expr: sum(increase(llm_tokens_total{service="ai-assistant",direction="prompt"}[24h])) > 200000
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High prompt token burn (proxy for cost)"
+          description: "Likely repeated queries, no cache, or large context."
+
+      - alert: RAGDocsStale
+        expr: time() - max(rag_index_last_ingest_timestamp{service="rag-service"}) > 86400
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "RAG knowledge base stale (>24h since ingest)"
+          description: "Re-ingest KB or validate ingest pipeline."

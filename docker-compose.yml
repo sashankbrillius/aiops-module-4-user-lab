@@ -1,0 +1,80 @@
+services:
+  smartdine-api:
+    build:
+      context: .
+      dockerfile: services/smartdine-api/Dockerfile
+    container_name: smartdine-api
+    environment:
+      - VERSION=${VERSION}
+      - CHANGE_ID=${CHANGE_ID}
+      - ERROR_MODE=${ERROR_MODE}
+    ports:
+      - "5101:5101"
+    restart: unless-stopped
+
+  rag-service:
+    build:
+      context: .
+      dockerfile: services/rag-service/Dockerfile
+    container_name: rag-service
+    environment:
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - OPENAI_EMBED_MODEL=${OPENAI_EMBED_MODEL}
+      - RAG_INDEX=smartdine_kb
+      - RAG_PERSIST_DIR=/data/chroma
+      - RAG_DOCS_DIR=/app/kb
+    volumes:
+      - rag_data:/data/chroma
+    ports:
+      - "7002:7002"
+    restart: unless-stopped
+
+  ai-assistant:
+    build:
+      context: .
+      dockerfile: services/ai-assistant/Dockerfile
+    container_name: ai-assistant
+    environment:
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - OPENAI_MODEL=${OPENAI_MODEL}
+      - ASSISTANT_MODE=${ASSISTANT_MODE}
+      - ASSISTANT_CACHE_ENABLED=${ASSISTANT_CACHE_ENABLED}
+      - ASSISTANT_MAX_CONTEXT_CHARS=${ASSISTANT_MAX_CONTEXT_CHARS}
+      - ASSISTANT_RAG_TOP_K=${ASSISTANT_RAG_TOP_K}
+      - RAG_SERVICE_URL=http://rag-service:7002
+      - SMARTDINE_STATUS_URL=http://smartdine-api:5101/status
+    depends_on:
+      - rag-service
+      - smartdine-api
+    ports:
+      - "7001:7001"
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: prometheus
+    volumes:
+      - ./ops/configs/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./ops/configs/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports:
+      - "9090:9090"
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.1.4
+    container_name: grafana
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/var/lib/grafana/dashboards/module4-llmops.json
+    volumes:
+      - ./ops/configs/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./ops/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+volumes:
+  rag_data:
